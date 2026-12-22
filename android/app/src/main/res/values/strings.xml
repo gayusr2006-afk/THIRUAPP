@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">VPAY</string>
+    <string name="title_activity_main">VPAY</string>
+    <string name="package_name">com.vpay.app</string>
+    <string name="custom_url_scheme">com.vpay.app</string>
+</resources>

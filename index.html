@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="ta">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>THIRU APP - UPI Undo Demo</title>
+<style>
+  * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+  body { margin: 0; background: #f3f4f6; color: #111827; padding-top: 76px; }
+
+  #undo-banner {
+    position: fixed;
+    top: 12px;
+    left: 50%;
+    transform: translate(-50%, -160%);
+    transition: transform 0.25s ease;
+    background: #111827;
+    color: #ffffff;
+    padding: 12px 16px;
+    border-radius: 12px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    box-shadow: 0 10px 25px rgba(0, 0, 0, 0.25);
+    z-index: 9999;
+    min-width: 300px;
+    max-width: 92vw;
+  }
+  #undo-banner.show {
+    transform: translate(-50%, 0);
+  }
+  #undo-btn {
+    background: #ef4444;
+    color: #fff;
+    border: none;
+    padding: 8px 14px;
+    border-radius: 8px;
+    font-weight: 600;
+    cursor: pointer;
+    margin-left: auto;
+  }
+  #undo-btn:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+  #undo-timer {
+    font-variant-numeric: tabular-nums;
+    font-weight: 700;
+    color: #fbbf24;
+  }
+
+  .card {
+    max-width: 460px;
+    margin: 20px auto;
+    background: #ffffff;
+    padding: 20px;
+    border-radius: 16px;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.08);
+  }
+  label { display: block; font-size: 14px; font-weight: 600; margin-top: 12px; }
+  input {
+    width: 100%;
+    padding: 10px 12px;
+    margin-top: 6px;
+    border: 1px solid #d1d5db;
+    border-radius: 8px;
+    font-size: 15px;
+  }
+  button.pay-btn {
+    width: 100%;
+    margin-top: 18px;
+    padding: 12px;
+    background: #2563eb;
+    color: #fff;
+    border: none;
+    border-radius: 10px;
+    font-size: 16px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  #statusBox { margin-top: 14px; font-size: 14px; color: #374151; }
+
+  .history-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+  .history-header h3 { margin: 0; font-size: 17px; }
+  .refresh-btn {
+    padding: 6px 12px;
+    border: 1px solid #d1d5db;
+    background: #f9fafb;
+    color: #111827;
+    border-radius: 8px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .history-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .txn-item {
+    border: 1px solid #e5e7eb;
+    border-radius: 12px;
+    padding: 12px 14px;
+    background: #fafafa;
+    font-size: 13px;
+  }
+  .txn-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-weight: 700;
+    margin-bottom: 6px;
+    gap: 8px;
+  }
+  .txn-amount {
+    font-size: 15px;
+    color: #111827;
+  }
+  .badge {
+    padding: 3px 9px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+  }
+  .badge-PENDING_UNDO { background: #fef3c7; color: #92400e; }
+  .badge-COMPLETED,
+  .badge-SUCCESS { background: #dcfce7; color: #166534; }
+  .badge-UNDONE { background: #fee2e2; color: #991b1b; }
+  .badge-FAILED { background: #e5e7eb; color: #374151; }
+  .txn-meta { color: #4b5563; font-size: 12px; line-height: 1.5; }
+</style>
+</head>
+<body>
+
+<div id="undo-banner" role="status" aria-live="polite">
+  <span>பணம் அனுப்பப்பட்டது (<span id="undo-timer">15</span>s)</span>
+  <button id="undo-btn" type="button">Undo</button>
+</div>
+
+<div class="card">
+  <h2>THIRU APP - UPI அனுப்பு</h2>
+  <form id="pay-form">
+    <label for="phone">மொபைல் எண்</label>
+    <input id="phone" type="tel" placeholder="9876543210" required>
+
+    <label for="amount">தொகை (₹)</label>
+    <input id="amount" type="number" min="1" placeholder="500" required>
+
+    <button class="pay-btn" type="submit">பணம் அனுப்பு</button>
+  </form>
+  <div id="statusBox"></div>
+</div>
+
+<div class="card">
+  <div class="history-header">
+    <h3>Transaction History</h3>
+    <button id="refreshBtn" class="refresh-btn" type="button">புதுப்பி</button>
+  </div>
+  <div id="historyBox" class="history-list">
+    <div class="txn-meta">பரிவர்த்தனை விவரங்கள் ஏற்றப்படுகின்றன...</div>
+  </div>
+</div>
+
+<script src="app.js"></script>
+<script>
+  const form = document.getElementById('pay-form');
+  const banner = document.getElementById('undo-banner');
+  const timerEl = document.getElementById('undo-timer');
+  const undoBtn = document.getElementById('undo-btn');
+  const historyBox = document.getElementById('historyBox');
+
+  let countdownId = null;
+  let hideTimeoutId = null;
+  let isUndoBusy = false;
+
+  function escapeHtml(value) {
+    return String(value ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function renderHistoryCards(transactions) {
+    if (!historyBox) return;
+    if (!Array.isArray(transactions) || transactions.length === 0) {
+      historyBox.innerHTML = '<div class="txn-meta">பரிவர்த்தனைகள் இல்லை.</div>';
+      return;
+    }
+
+    historyBox.innerHTML = transactions.map((txn) => {
+      const status = String(txn.status || 'FAILED').toUpperCase();
+      const badgeClass = `badge-${status}`;
+      const timeText = txn.createdAt
+        ? new Date(Number(txn.createdAt)).toLocaleTimeString('ta-IN')
+        : '';
+
+      return `
+        <div class="txn-item">
+          <div class="txn-top">
+            <span class="txn-amount">₹${escapeHtml(txn.amount)} · ${escapeHtml(txn.phone || '')}</span>
+            <span class="badge ${escapeHtml(badgeClass)}">${escapeHtml(status)}</span>
+          </div>
+          <div class="txn-meta">
+            ID: ${escapeHtml(txn.txnId || txn.transactionId || '-')}
+            ${txn.receiverUpi ? ` · ${escapeHtml(txn.receiverUpi)}` : ''}
+            ${timeText ? ` · ${escapeHtml(timeText)}` : ''}
+          </div>
+        </div>
+      `;
+    }).join('');
+  }
+
+  window.renderTransactions = renderHistoryCards;
+  window.renderHistory = renderHistoryCards;
+
+  // app.js நேரடியாக JSON/text போட்டால் அதை Card வடிவில் மாற்றுதல்
+  function tryUpgradeHistoryBox() {
+    if (!historyBox || historyBox.querySelector('.txn-item')) return;
+    const raw = (historyBox.textContent || '').trim();
+    if (!raw.startsWith('[') && !raw.startsWith('{')) return;
+
+    try {
+      const parsed = JSON.parse(raw);
+      const list = Array.isArray(parsed) ? parsed : parsed.transactions;
+      if (Array.isArray(list)) {
+        renderHistoryCards(list);
+      }
+    } catch (_) {
+      // JSON இல்லையெனில் அப்படியே விடவும்
+    }
+  }
+
+  if (historyBox && typeof MutationObserver !== 'undefined') {
+    const observer = new MutationObserver(() => {
+      tryUpgradeHistoryBox();
+    });
+    observer.observe(historyBox, { childList: true, characterData: true, subtree: true });
+  }
+
+  function showUndoBanner(seconds = 15) {
+    clearInterval(countdownId);
+    clearTimeout(hideTimeoutId);
+
+    isUndoBusy = false;
+    undoBtn.disabled = false;
+
+    let remaining = seconds;
+    timerEl.textContent = remaining;
+    banner.classList.add('show');
+
+    countdownId = setInterval(() => {
+      remaining -= 1;
+      if (remaining >= 0) {
+        timerEl.textContent = remaining;
+      }
+      if (remaining <= 0) {
+        clearInterval(countdownId);
+      }
+    }, 1000);
+
+    hideTimeoutId = setTimeout(() => {
+      banner.classList.remove('show');
+    }, seconds * 1000);
+  }
+
+  if (typeof controller !== 'undefined') {
+    controller.onTick = (txn) => {
+      showUndoBanner(txn.remainingSeconds);
+    };
+    controller.onExpire = () => {
+      clearInterval(countdownId);
+      clearTimeout(hideTimeoutId);
+      banner.classList.remove('show');
+      if (typeof loadTransactions === 'function') {
+        loadTransactions();
+      }
+    };
+  }
+
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (typeof sendPayment === 'function') {
+      await sendPayment();
+    }
+  });
+
+  undoBtn.addEventListener('click', async () => {
+    if (isUndoBusy) return;
+    const statusBox = document.getElementById('statusBox');
+    if (typeof controller === 'undefined' || !controller.activeTransaction) {
+      if (statusBox) statusBox.textContent = 'Undo செய்யக்கூடிய பரிவர்த்தனை இல்லை.';
+      return;
+    }
+
+    isUndoBusy = true;
+    undoBtn.disabled = true;
+    clearInterval(countdownId);
+    clearTimeout(hideTimeoutId);
+    banner.classList.remove('show');
+
+    try {
+      const { transactionId, phoneNumber } = controller.activeTransaction;
+      const res = await controller.undoTransaction(transactionId, phoneNumber);
+      if (statusBox && res && res.message) {
+        statusBox.textContent = res.message;
+      }
+      if (typeof loadTransactions === 'function') {
+        await loadTransactions();
+      }
+    } finally {
+      isUndoBusy = false;
+    }
+  });
+</script>
+</body>
+</html>
